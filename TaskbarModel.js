@@ -581,6 +581,21 @@ function planTaskbarLayout(workspaces, metrics) {
     };
 }
 
+/* Context-menu grouping toggle.
+ *
+ * `grouped: true` means "merge this app into one entry", i.e. the app must not
+ * be listed in the per-screen ungroupAppIds override. Returns a new list so the
+ * caller can persist it without mutating the live settings.
+ */
+function nextUngroupList(currentList, appId, grouped) {
+    var list = Array.isArray(currentList) ? currentList.map(String) : [];
+    var id = String(appId ?? "");
+    if (id === "") return list;
+    if (grouped) return list.filter(function (entry) { return entry !== id; });
+    if (list.indexOf(id) !== -1) return list;
+    return list.concat([id]);
+}
+
 
 
 

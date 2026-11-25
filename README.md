@@ -13,6 +13,7 @@ A [Dank Material Shell](https://danklinux.com) plugin that displays running appl
 - Optional app grouping with window count badges
 - Unread badges: a leading count in the window title, such as `(3) WhatsApp`, becomes a notification badge on the app icon and is stripped from the label
 - Right-click menu with application desktop-entry actions (when supplied), Close, and grouped-window selection/Close All when Group by App is enabled. Close targets the representative window; Close All affects only the selected workspace/app group.
+- **Group / Ungroup from the right-click menu**: merge an app's entries into one (with a count badge) or split them back into one entry per window, per monitor, without touching the settings UI.
 - Compact icon-only mode
 - Horizontal and vertical bar support
 
@@ -29,6 +30,12 @@ A [Dank Material Shell](https://danklinux.com) plugin that displays running appl
 | Icon Padding | Padding around the icon group inside each workspace pill. Set to 0 for a flush look |
 | Item Spacing | Spacing between individual app icons within a workspace |
 | Workspace Spacing | Spacing between workspace pills |
+
+## Grouping from the right-click menu
+
+Right-click an app entry: **Ungroup** appears when the app is merged into one entry with more than one window, and **Group** appears when the app has several entries (one per window) while *Group by App* is enabled. A single-window app shows neither.
+
+The action edits the `ungroupAppIds` list of the **current monitor** inside `screenOverrides` (`{"HDMI-A-2": {"ungroupAppIds": "firefox_firefox"}}`), so grouping Firefox on one monitor leaves the other one untouched. It is persisted with the rest of the plugin settings and takes effect immediately, with no restart.
 
 ## Installation
 

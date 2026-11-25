@@ -253,3 +253,21 @@ test("workspace_pill_handlers_preserve_shared_dispatch_and_app_activation", () =
     assert.match(appEntryClickHandler, /"entryKey": appEntry\.entryData \? appEntry\.entryData\.entryKey/);
     assert.doesNotMatch(appEntryClickHandler, /toplevelData\.(activate|close)\(/);
 });
+
+test("context_menu_toggles_app_grouping_per_screen", () => {
+    assert.match(qml, /function appGroupingState\(record, overflowVisible\)/);
+    assert.match(qml, /if \(!root\.groupByApp\)\s+return "single";/);
+    assert.match(qml, /root\.entryCountByApp\[record\.appId\] \|\| 0\) > 1/);
+    assert.match(qml, /function setAppGrouping\(record, grouped\)/);
+    assert.match(qml, /TaskbarLogic\.nextUngroupList\(root\.appIdList\(current\), record\.appId, grouped\)/);
+    assert.match(qml, /screenOverride\.ungroupAppIds = next\.join\(","\)/);
+    assert.match(qml, /delete screenOverride\.ungroupAppIds/);
+    assert.match(qml, /overrides\[root\.screenName\] = screenOverride/);
+    assert.match(qml, /SettingsData\.setPluginSetting\(root\.pluginId, "screenOverrides", JSON\.stringify\(overrides\)\)/);
+    assert.match(qml, /PluginService\.pluginDataChanged\(root\.pluginId\)/);
+    assert.match(qml, /readonly property string groupingState: root\.appGroupingState\(currentEntryRecord, overflowVisible\)/);
+    assert.match(qml, /readonly property bool groupingVisible: groupingState !== "single"/);
+    assert.match(qml, /text: contextMenuWindow\.groupingUngroup \? I18n\.tr\("Ungroup"\) : I18n\.tr\("Group"\)/);
+    assert.match(qml, /root\.setAppGrouping\(contextMenuWindow\.currentEntryRecord,/);
+    assert.match(qml, /if \(groupingVisible\) samples\.push\(groupingUngroup \? I18n\.tr\("Ungroup"\) : I18n\.tr\("Group"\)\)/);
+});

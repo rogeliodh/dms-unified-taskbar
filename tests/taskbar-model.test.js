@@ -27,6 +27,7 @@ function loadProductionModel() {
         "structuralEqual",
         "splitTitleCount",
         "planTaskbarLayout",
+        "nextUngroupList",
     ];
     const context = vm.createContext({});
     const exportSource = `${source}
@@ -769,4 +770,25 @@ test("adaptive_layout_reports_the_rendered_width", () => {
     const floor = model.planTaskbarLayout(workspaces, layoutMetrics({ budget: 0 }));
     assert.ok(floor.overflowCount > 0, "the narrowest layout keeps entries in the +N pill");
     assert.ok(floor.width <= full.width, "the floor is never wider than the preferred layout");
+});
+
+test("next_ungroup_list_toggles_one_app_id_without_duplicates", () => {
+    // The production source runs in a vm context, so its arrays have another
+    // realm: copy them before a strict deep comparison.
+    const next = (list, appId, grouped) => Array.from(model.nextUngroupList(list, appId, grouped));
+
+    assert.deepEqual(next([], "firefox_firefox", false), ["firefox_firefox"],
+        "grouping off for an app adds it to the ungroup list");
+    assert.deepEqual(next(["firefox_firefox"], "firefox_firefox", false), ["firefox_firefox"],
+        "an app already listed is not duplicated");
+    assert.deepEqual(next(["firefox_firefox", "quake"], "firefox_firefox", true), ["quake"],
+        "grouping an app only removes that app id");
+    assert.deepEqual(next(["quake"], "firefox_firefox", true), ["quake"],
+        "grouping an app that is not listed changes nothing");
+    assert.deepEqual(next(undefined, "Gitk", false), ["Gitk"],
+        "a missing list starts empty");
+    assert.deepEqual(next(undefined, "", false), [],
+        "an empty app id is ignored");
+    assert.deepEqual(next(["a", "b"], "c", false), ["a", "b", "c"],
+        "the existing order is preserved and the new id is appended");
 });

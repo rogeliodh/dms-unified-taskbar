@@ -64,6 +64,58 @@ PluginComponent {
         return String(value ?? "").split(",").map(s => s.trim()).filter(s => s !== "");
     }
 
+    // How many entries each app has across the workspace pills currently on
+    // screen. The context menu only offers "Group" when there is something to
+    // merge (two or more entries of the same app).
+    readonly property var entryCountByApp: {
+        const counts = {};
+        const workspaces = root.groupedWorkspaces || [];
+        for (let i = 0; i < workspaces.length; i++) {
+            const entries = workspaces[i] && workspaces[i].entries ? workspaces[i].entries : [];
+            for (let j = 0; j < entries.length; j++) {
+                const appId = entries[j].appId;
+                if (appId)
+                    counts[appId] = (counts[appId] || 0) + 1;
+            }
+        }
+        return counts;
+    }
+
+    function appGroupingState(record, overflowVisible) {
+        if (overflowVisible || !record || !record.appId)
+            return "single";
+        if (record.isGrouped)
+            return (record.windows || []).length > 1 ? "grouped" : "single";
+        // "Group" only means something while app grouping is enabled globally.
+        if (!root.groupByApp)
+            return "single";
+        return (root.entryCountByApp[record.appId] || 0) > 1 ? "ungrouped" : "single";
+    }
+
+    // Toggle grouping for one app on this monitor only. The decision lives in
+    // the per-screen `ungroupAppIds` override (the list the settings UI also
+    // edits), so grouping Firefox on the KTC leaves the Samsung untouched.
+    function setAppGrouping(record, grouped) {
+        if (!record || !record.appId || !root.screenName)
+            return;
+        const overrides = JSON.parse(JSON.stringify(root.screenOverrides || {}));
+        const screenOverride = overrides[root.screenName] && typeof overrides[root.screenName] === "object"
+            ? overrides[root.screenName] : {};
+        const current = screenOverride.ungroupAppIds !== undefined
+            ? screenOverride.ungroupAppIds : pluginData.ungroupAppIds;
+        const next = TaskbarLogic.nextUngroupList(root.appIdList(current), record.appId, grouped);
+        if (next.length > 0)
+            screenOverride.ungroupAppIds = next.join(",");
+        else
+            delete screenOverride.ungroupAppIds;
+        if (Object.keys(screenOverride).length > 0)
+            overrides[root.screenName] = screenOverride;
+        else
+            delete overrides[root.screenName];
+        SettingsData.setPluginSetting(root.pluginId, "screenOverrides", JSON.stringify(overrides));
+        PluginService.pluginDataChanged(root.pluginId);
+    }
+
     // The badge already carries the count, so the pill label drops the "(N)"
     // prefix. With the badge disabled the label keeps the raw title, otherwise
     // the unread count would disappear entirely.
@@ -503,6 +555,9 @@ PluginComponent {
             readonly property bool hasWindows: !overflowVisible && currentEntryRecord && (currentEntryRecord.windows || []).length > 0
             readonly property bool closeAllVisible: root.groupByApp && currentEntryRecord
                 && !overflowVisible && currentEntryRecord.isGrouped && (currentEntryRecord.windows || []).length > 1
+            readonly property string groupingState: root.appGroupingState(currentEntryRecord, overflowVisible)
+            readonly property bool groupingVisible: groupingState !== "single"
+            readonly property bool groupingUngroup: groupingState === "grouped"
             readonly property real menuMaxHeight: Math.max(1, contextMenuWindow.height - 20)
 
             // Labels the menu must fit. A Column's implicitWidth follows the
@@ -531,6 +586,7 @@ PluginComponent {
                 }
                 if (hasWindows) samples.push(I18n.tr("Close"));
                 if (closeAllVisible) samples.push(I18n.tr("Close All"));
+                if (groupingVisible) samples.push(groupingUngroup ? I18n.tr("Ungroup") : I18n.tr("Group"));
                 return samples;
             }
 
@@ -902,6 +958,49 @@ PluginComponent {
                         width: parent.width
                         height: 1
                         color: Theme.outline
+                    }
+
+                    Rectangle {
+                        visible: contextMenuWindow.groupingVisible
+                        width: parent.width
+                        height: 1
+                        color: Theme.outline
+                    }
+
+                    Rectangle {
+                        visible: contextMenuWindow.groupingVisible
+                        width: parent.width
+                        height: 28
+                        radius: Theme.cornerRadius
+                        color: groupingArea.containsMouse
+                            ? Theme.widgetBaseHoverColor : "transparent"
+
+                        StyledText {
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.spacingS
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.spacingS
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: contextMenuWindow.groupingUngroup ? I18n.tr("Ungroup") : I18n.tr("Group")
+                            font.pixelSize: Theme.fontSizeSmall
+                            color: Theme.widgetTextColor
+                            wrapMode: Text.NoWrap
+                            elide: Text.ElideRight
+                            maximumLineCount: 1
+                        }
+
+                        MouseArea {
+                            id: groupingArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (contextMenuWindow.currentEntryRecord)
+                                    root.setAppGrouping(contextMenuWindow.currentEntryRecord,
+                                        !contextMenuWindow.groupingUngroup);
+                                contextMenuWindow.close();
+                            }
+                        }
                     }
 
                     Rectangle {
