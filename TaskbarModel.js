@@ -503,6 +503,7 @@ function planTaskbarLayout(workspaces, metrics) {
         return {
             labelWidth: labelWidth,
             entryWidth: entryWidth,
+            width: allVisibleWidth,
             visibleWorkspaces: workspaces,
             hiddenEntries: [],
             overflowCount: 0
@@ -573,6 +574,7 @@ function planTaskbarLayout(workspaces, metrics) {
     return {
         labelWidth: labelWidth,
         entryWidth: entryWidth,
+        width: width,
         visibleWorkspaces: visibleWorkspaces,
         hiddenEntries: hiddenEntries,
         overflowCount: hiddenEntries.length

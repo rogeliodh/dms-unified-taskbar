@@ -121,6 +121,15 @@ PluginComponent {
     // enough for WidgetHost to bind it.
     property real sectionAvailablePrimarySize: 0
 
+    // DMS 2.1 asks flexible widgets for the width they would like
+    // (naturalPrimarySize) and the width they can live with
+    // (minimumPrimarySize), allots something in between and hands the result
+    // back as allottedPrimarySize. A widget that only reports its current width
+    // is treated as rigid, so the bar moves it into the section overflow as soon
+    // as its width collides with the next section: that is why after the 2.1
+    // upgrade the taskbar collapsed into the expander next to the workspaces.
+    property real allottedPrimarySize: 0
+
     readonly property real entryIconSize: Theme.barIconSize(root.barThickness, undefined, root.barConfig?.maximizeWidgetIcons, root.barConfig?.iconScale)
     readonly property real pillInset: Math.max(root.iconPadding, Theme.spacingXS)
     readonly property real overflowPillReserve: Math.ceil(overflowTextMetrics.implicitWidth + root.pillInset * 2)
@@ -170,6 +179,12 @@ PluginComponent {
     readonly property real taskbarBudget: {
         if (root.isVertical || root.section !== "left")
             return Infinity;
+        // DMS 2.1 measures the widget and allots it a width (see the
+        // naturalPrimarySize/minimumPrimarySize properties below); that value is
+        // the authoritative budget, and the greedy section-edge calculation is
+        // only a fallback for shells that do not provide it.
+        if (root.allottedPrimarySize > 0)
+            return root.allottedPrimarySize;
         const fallback = root.parentScreen ? root.parentScreen.width / 3 : 640;
         const section = Number(root.sectionAvailablePrimarySize) || 0;
         // The widget's offset inside the section is what the budget still has
@@ -395,18 +410,34 @@ PluginComponent {
     }
 
     readonly property var groupedWorkspaces: taskbarModel.visibleWorkspaces
-    readonly property var layoutPlan: TaskbarLogic.planTaskbarLayout(root.groupedWorkspaces, {
-        budget: root.taskbarBudget,
-        compact: root.compactMode,
-        iconSize: root.entryIconSize,
-        iconPadding: root.iconPadding,
-        itemSpacing: root.itemSpacing,
-        workspaceSpacing: root.workspaceSpacing,
-        pillInset: root.pillInset,
-        minLabelWidth: 32,
-        maxLabelWidth: 120,
-        overflowWidth: root.overflowPillReserve
+
+    readonly property var layoutMetrics: ({
+        "compact": root.compactMode,
+        "iconSize": root.entryIconSize,
+        "iconPadding": root.iconPadding,
+        "itemSpacing": root.itemSpacing,
+        "workspaceSpacing": root.workspaceSpacing,
+        "pillInset": root.pillInset,
+        "minLabelWidth": 32,
+        "maxLabelWidth": 120,
+        "overflowWidth": root.overflowPillReserve
     })
+
+    function planForBudget(budget) {
+        return TaskbarLogic.planTaskbarLayout(root.groupedWorkspaces, Object.assign({}, root.layoutMetrics, {
+            "budget": budget
+        }));
+    }
+
+    readonly property var layoutPlan: root.planForBudget(root.taskbarBudget)
+
+    // Flexible-widget contract for DMS 2.1: the widest useful layout (every
+    // label at maxLabelWidth) and the narrowest one the planner can render
+    // (labels at their minimum and the trailing entries behind the +N pill).
+    // The bar shrinks the widget between both before it hides it in the section
+    // overflow, and then renders it at the size it allots.
+    readonly property real naturalPrimarySize: root.isVertical ? Math.max(root.widgetThickness, root.height) : root.planForBudget(Infinity).width
+    readonly property real minimumPrimarySize: root.isVertical ? Math.max(root.widgetThickness, root.height) : root.planForBudget(0).width
 
     property var _pendingContextMenu: null
     property var _pendingOverflowMenu: null

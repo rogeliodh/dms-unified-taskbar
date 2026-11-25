@@ -753,3 +753,20 @@ test("adaptive_layout_overflows_with_compact_widths_when_needed", () => {
     assert.equal(plan.overflowCount, 2);
     assert.deepEqual(Array.from(plan.visibleWorkspaces[0].entries, entry => entry.entryKey), ["one"]);
 });
+
+test("adaptive_layout_reports_the_rendered_width", () => {
+    // DMS 2.1 allots a flexible widget the size it will render at, so the plan
+    // has to report the width of the pill row it describes.
+    const workspaces = [layoutWorkspace(1, [layoutEntry("one"), layoutEntry("two")], { active: true })];
+
+    const full = model.planTaskbarLayout(workspaces, layoutMetrics({ budget: Infinity }));
+    assert.equal(full.width, 2 * (24 + 4 * 3 + 120) + 2 + 4 * 2, "full labels plus entry spacing and pill insets");
+
+    const shrunk = model.planTaskbarLayout(workspaces, layoutMetrics({ budget: 200 }));
+    assert.equal(shrunk.width, 2 * (24 + 4 * 3 + shrunk.labelWidth) + 2 + 4 * 2);
+    assert.ok(shrunk.width <= 200, "a plan that fits never reports more than its budget");
+
+    const floor = model.planTaskbarLayout(workspaces, layoutMetrics({ budget: 0 }));
+    assert.ok(floor.overflowCount > 0, "the narrowest layout keeps entries in the +N pill");
+    assert.ok(floor.width <= full.width, "the floor is never wider than the preferred layout");
+});
