@@ -11,6 +11,7 @@ import qs.Modules.Plugins
 import qs.Services
 import qs.Widgets
 import "TaskbarModel.js" as TaskbarLogic
+import "ColumnReorder.js" as ColumnReorder
 
 PluginComponent {
     id: root
@@ -144,6 +145,182 @@ PluginComponent {
         return Paths.getAppIcon(appId, DesktopEntries.heuristicLookup(appId));
     }
 
+    // ---- Drag to reorder (Niri) -------------------------------------------
+    // The bar is a view of Niri's column order, so dragging an entry moves the
+    // column(s) behind it. Niri's MoveColumnToIndex works on the focused column
+    // and uses 1-based indices in the list that still contains it: focus a
+    // window of the column, then send the action. See ColumnReorder.js.
+
+    function niriWindowById(id) {
+        if (id === undefined || id === null)
+            return null;
+        const windows = NiriService.windows || [];
+        for (let i = 0; i < windows.length; i++) {
+            if (windows[i] && windows[i].id === id)
+                return windows[i];
+        }
+        return null;
+    }
+
+    function niriWindowColumn(window) {
+        const position = window && window.layout ? window.layout.pos_in_scrolling_layout : null;
+        return position && position.length >= 2 && position[0] > 0 ? position[0] : 0;
+    }
+
+    // Every tiled column of the workspace, including windows hidden from the
+    // bar (hiddenAppIds) and entries behind the +N pill. Indices must account
+    // for them or Niri would insert into the wrong slot.
+    function workspaceColumns(workspaceId) {
+        const columns = [];
+        const windows = NiriService.windows || [];
+        for (let i = 0; i < windows.length; i++) {
+            const window = windows[i];
+            if (!window || window.workspace_id !== workspaceId)
+                continue;
+            const column = root.niriWindowColumn(window);
+            if (column > 0 && columns.indexOf(column) === -1)
+                columns.push(column);
+        }
+        columns.sort((a, b) => a - b);
+        return columns;
+    }
+
+    // One entry per tiled window of the entry, with the column it lives in.
+    // A grouped entry therefore returns several windows (and possibly several
+    // columns); floating windows have no column and are ignored.
+    function entryWindows(entry, workspaceId) {
+        const result = [];
+        const windows = entry && entry.windows ? entry.windows : [];
+        for (let i = 0; i < windows.length; i++) {
+            const id = windows[i] ? windows[i].niriWindowId : undefined;
+            if (id === undefined || id === null)
+                continue;
+            const window = root.niriWindowById(id);
+            if (!window || window.workspace_id !== workspaceId)
+                continue;
+            const column = root.niriWindowColumn(window);
+            if (column > 0)
+                result.push({id: window.id, column: column});
+        }
+        return result;
+    }
+
+    function canDragEntry(entry, workspaceId) {
+        if (!root.dragReorder || !CompositorService.isNiri)
+            return false;
+        return root.entryWindows(entry, workspaceId).length > 0;
+    }
+
+    function beginEntryDrag(entry, workspaceId) {
+        root._entryDragSource = entry;
+        root._entryDragSourceKey = entry && entry.entryKey ? entry.entryKey : "";
+        root._entryDragWorkspaceId = workspaceId;
+        root._entryDragTarget = null;
+        root._entryDragTargetKey = "";
+        root._entryDragSide = "";
+        root._entryDragActive = true;
+        root._entryDragSuppressClick = true;
+    }
+
+    function setEntryDragTarget(entry, side) {
+        if (!entry || entry === root._entryDragSource) {
+            root._entryDragTarget = null;
+            root._entryDragTargetKey = "";
+            root._entryDragSide = "";
+            return;
+        }
+        root._entryDragTarget = entry;
+        root._entryDragTargetKey = entry.entryKey || "";
+        root._entryDragSide = side;
+    }
+
+    // Pointer position -> insertion gap. The gap belongs to the first entry
+    // whose centre is to the right of the pointer; past the last centre the
+    // drop is "after" the last entry. Dropping on the source itself clears the
+    // target; the adjacent gaps resolve to a no-op in ColumnReorder.js.
+    function updateEntryDrag(delegate, mouseArea, mouseX, mouseY) {
+        const row = delegate.parent;
+        if (!row)
+            return;
+        const point = mouseArea.mapToItem(row, mouseX, mouseY);
+        const coordinate = root.isVertical ? point.y : point.x;
+        const children = row.children || [];
+        let target = null;
+        let side = "after";
+        for (let i = 0; i < children.length; i++) {
+            const child = children[i];
+            if (!child || child.entryData === undefined)
+                continue;
+            const centre = root.isVertical
+                ? child.y + child.height / 2
+                : child.x + child.width / 2;
+            if (coordinate < centre) {
+                target = child.entryData;
+                side = "before";
+                break;
+            }
+        }
+        if (!target) {
+            for (let i = children.length - 1; i >= 0; i--) {
+                const child = children[i];
+                if (child && child.entryData !== undefined) {
+                    target = child.entryData;
+                    break;
+                }
+            }
+        }
+        root.setEntryDragTarget(target, side);
+    }
+
+    function clearEntryDrag() {
+        root._entryDragActive = false;
+        root._entryDragSource = null;
+        root._entryDragTarget = null;
+        root._entryDragSourceKey = "";
+        root._entryDragTargetKey = "";
+        root._entryDragSide = "";
+        root._entryDragWorkspaceId = null;
+    }
+
+    function finishEntryDrag() {
+        const source = root._entryDragSource;
+        const target = root._entryDragTarget;
+        const side = root._entryDragSide;
+        const workspaceId = root._entryDragWorkspaceId;
+        root.clearEntryDrag();
+
+        if (!source || !target || !side || !CompositorService.isNiri)
+            return;
+
+        const columns = root.workspaceColumns(workspaceId);
+        const sourceWindows = root.entryWindows(source, workspaceId);
+        const targetWindows = root.entryWindows(target, workspaceId);
+        const plan = ColumnReorder.planColumnMove(columns, sourceWindows, targetWindows, side);
+        if (!plan.ok) {
+            if (plan.reason === "planner-mismatch")
+                console.warn("unifiedTaskbar: column reorder plan rejected:", plan.reason);
+            return;
+        }
+        if (plan.steps.length === 0)
+            return;
+
+        // Do not start moving columns if any target window disappeared while
+        // the drop was being resolved.
+        for (let i = 0; i < plan.steps.length; i++) {
+            if (!root.niriWindowById(plan.steps[i].windowId))
+                return;
+        }
+
+        for (let i = 0; i < plan.steps.length; i++) {
+            const step = plan.steps[i];
+            if (!NiriService.focusWindow(step.windowId)
+                    || !NiriService.send({"Action": {"MoveColumnToIndex": {"index": step.index}}})) {
+                console.warn("unifiedTaskbar: column reorder stopped at step", i);
+                return;
+            }
+        }
+    }
+
     readonly property bool groupByApp: setting("groupByApp", false)
     readonly property bool compactMode: setting("compactMode", false)
     readonly property bool allMonitors: setting("allMonitors", false)
@@ -153,6 +330,7 @@ PluginComponent {
     readonly property bool reverseMonitorOrder: setting("reverseMonitorOrder", false)
     readonly property bool filledPills: setting("filledPills", false)
     readonly property bool unreadBadge: setting("unreadBadge", true)
+    readonly property bool dragReorder: setting("dragReorder", true)
 
     readonly property real iconPadding: setting("iconPadding", Theme.spacingS)
     readonly property real itemSpacing: setting("itemSpacing", Theme.spacingXS)
@@ -493,6 +671,17 @@ PluginComponent {
 
     property var _pendingContextMenu: null
     property var _pendingOverflowMenu: null
+
+    // Drag-to-reorder state. Only one entry can be dragged at a time; the
+    // target is kept by key so a model refresh cannot leave a dangling item.
+    property bool _entryDragActive: false
+    property bool _entryDragSuppressClick: false
+    property var _entryDragSource: null
+    property var _entryDragTarget: null
+    property string _entryDragSourceKey: ""
+    property string _entryDragTargetKey: ""
+    property string _entryDragSide: ""
+    property var _entryDragWorkspaceId: null
 
     function openOverflowMenu(item) {
         if (!item || root.layoutPlan.overflowCount <= 0)
@@ -1269,9 +1458,42 @@ PluginComponent {
             readonly property real entryIconSize: root.entryIconSize
             readonly property real labelWidth: root.layoutPlan.labelWidth
             readonly property bool showLabel: !root.compactMode && labelWidth > 0
+            readonly property string entryKeyValue: entryData && entryData.entryKey ? entryData.entryKey : ""
+            readonly property int workspaceId: {
+                const windows = entryData && entryData.windows ? entryData.windows : [];
+                for (let i = 0; i < windows.length; i++) {
+                    const window = windows[i];
+                    if (!window) continue;
+                    // TaskbarModel publishes the enriched Niri toplevel, which
+                    // carries niriWorkspaceId/niriWindowId (not the internal
+                    // wrapper's workspaceId).
+                    const workspace = window.niriWorkspaceId !== undefined && window.niriWorkspaceId !== null
+                        ? window.niriWorkspaceId : window.workspaceId;
+                    if (workspace !== undefined && workspace !== null)
+                        return workspace;
+                    const raw = root.niriWindowById(window.niriWindowId);
+                    if (raw)
+                        return raw.workspace_id;
+                }
+                return -1;
+            }
+            readonly property bool isDragSource: root._entryDragActive
+                && root._entryDragWorkspaceId === workspaceId
+                && root._entryDragSourceKey === entryKeyValue
+            readonly property bool isDropTarget: root._entryDragActive
+                && root._entryDragWorkspaceId === workspaceId
+                && root._entryDragTargetKey === entryKeyValue
 
             width: root.compactMode ? entryIconSize + root.iconPadding * 2 : entryIconSize + root.iconPadding * 3 + labelWidth
             height: root.compactMode && isVerticalEntry ? entryIconSize + root.iconPadding * 2 : Math.round((root.iconCellSize + root.widgetThickness) / 2)
+            opacity: isDragSource ? 0.55 : 1
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Theme.shortDuration
+                    easing.type: Theme.emphasizedEasing
+                }
+            }
 
             Rectangle {
                 id: entryBackground
@@ -1396,13 +1618,63 @@ PluginComponent {
                 id: entryMouseArea
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
+                cursorShape: _dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+
+                property bool _dragPressed: false
+                property bool _dragging: false
+                property real _pressX: 0
+                property real _pressY: 0
+
                 onPressed: mouse => {
                     const pos = mapToItem(entryBackground, mouse.x, mouse.y);
                     entryRipple.trigger(pos.x, pos.y);
+                    // A previous gesture may have ended outside this item, so
+                    // the click it left behind is only cleared on a new press.
+                    root._entryDragSuppressClick = false;
+                    _dragPressed = mouse.button === Qt.LeftButton;
+                    _dragging = false;
+                    _pressX = mouse.x;
+                    _pressY = mouse.y;
+                }
+                onPositionChanged: mouse => {
+                    if (!_dragPressed)
+                        return;
+                    if (!_dragging) {
+                        const delta = root.isVertical ? (mouse.y - _pressY) : (mouse.x - _pressX);
+                        if (Math.abs(delta) < 6)
+                            return;
+                        if (!root.canDragEntry(appEntry.entryData, appEntry.workspaceId))
+                            return;
+                        _dragging = true;
+                        root.beginEntryDrag(appEntry.entryData, appEntry.workspaceId);
+                    }
+                    root.updateEntryDrag(appEntry, entryMouseArea, mouse.x, mouse.y);
+                }
+                onReleased: {
+                    if (_dragging) {
+                        root.finishEntryDrag();
+                        _dragging = false;
+                    }
+                    _dragPressed = false;
+                }
+                onCanceled: {
+                    if (_dragging)
+                        root.clearEntryDrag();
+                    _dragging = false;
+                    _dragPressed = false;
+                }
+                Component.onDestruction: {
+                    // A model refresh can rebuild the delegate mid-drag; do not
+                    // leave the bar stuck with a dimmed entry and a marker.
+                    if (_dragging)
+                        root.clearEntryDrag();
                 }
                 onClicked: mouse => {
+                    if (root._entryDragSuppressClick) {
+                        root._entryDragSuppressClick = false;
+                        return;
+                    }
                     if (mouse.button === Qt.LeftButton) {
                         if (appEntry.entryData) appEntry.entryData.activateNext();
                     } else if (mouse.button === Qt.MiddleButton) {
@@ -1439,6 +1711,23 @@ PluginComponent {
                         windowContextMenuLoader.active = true;
                     }
                 }
+            }
+
+            // Insertion marker: a vertical line between entries on a
+            // horizontal bar, horizontal on a vertical one. The line overhangs
+            // by half its thickness so it sits in the gap, not inside a pill.
+            Rectangle {
+                readonly property bool isBefore: appEntry.isDropTarget && root._entryDragSide === "before"
+                readonly property bool isAfter: appEntry.isDropTarget && root._entryDragSide === "after"
+
+                visible: isBefore || isAfter
+                z: 20
+                width: root.isVertical ? parent.width : 2
+                height: root.isVertical ? 2 : parent.height
+                radius: Math.min(width, height) / 2
+                color: Theme.primary
+                x: root.isVertical ? 0 : (isBefore ? -width / 2 : parent.width - width / 2)
+                y: root.isVertical ? (isBefore ? -height / 2 : parent.height - height / 2) : 0
             }
         }
     }

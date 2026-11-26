@@ -14,6 +14,7 @@ A [Dank Material Shell](https://danklinux.com) plugin that displays running appl
 - Unread badges: a leading count in the window title, such as `(3) WhatsApp`, becomes a notification badge on the app icon and is stripped from the label
 - Right-click menu with application desktop-entry actions (when supplied), Close, and grouped-window selection/Close All when Group by App is enabled. Close targets the representative window; Close All affects only the selected workspace/app group.
 - **Group / Ungroup from the right-click menu**: merge an app's entries into one (with a count badge) or split them back into one entry per window, per monitor, without touching the settings UI.
+- **Drag to reorder (Niri)**: drag a pill onto another entry to move its window — or every window of a grouped app — to that position in Niri's column layout.
 - Compact icon-only mode
 - Horizontal and vertical bar support
 
@@ -23,6 +24,7 @@ A [Dank Material Shell](https://danklinux.com) plugin that displays running appl
 |---------|-------------|
 | Compact Mode | Show only app icons without window titles |
 | Group by App | Collapse multiple windows of the same app into one entry with a count badge |
+| Drag to Reorder (Niri) | Drag a pill onto another entry to move its window or app group to that column (Niri only) |
 | Unread Badge | Show the leading count some apps put in the window title (WhatsApp, Teams) as a notification badge on the app icon |
 | Show All Monitors | Show workspaces from all monitors instead of only the current one |
 | Reverse Monitor Order | Reverse the order in which monitors are displayed when showing all monitors |
@@ -30,6 +32,15 @@ A [Dank Material Shell](https://danklinux.com) plugin that displays running appl
 | Icon Padding | Padding around the icon group inside each workspace pill. Set to 0 for a flush look |
 | Item Spacing | Spacing between individual app icons within a workspace |
 | Workspace Spacing | Spacing between workspace pills |
+
+## Drag to reorder on Niri
+
+Press a pill and drag it sideways (up/down on a vertical bar). A line shows whether the window will land before or after the entry under the pointer; the dragged pill dims until release. Dropping moves the window's **column** in Niri's scrolling layout, so the taskbar order matches the layout order again.
+
+- A **grouped** app moves as one block: all its tiled columns are inserted together, preserving their order. If the group had non-contiguous columns, they are compacted at the destination.
+- Niri's `MoveColumnToIndex` acts on the focused column, so the dragged window (or the last column of the group) ends focused. A column that holds several stacked windows moves as a whole.
+- Floating windows have no scrolling-layout position and cannot be dragged, and entries hidden behind the `+N` pill are not drop targets.
+- The target entry anchors the gap: its first column for "before", its last column for "after".
 
 ## Grouping from the right-click menu
 

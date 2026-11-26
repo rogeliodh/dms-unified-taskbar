@@ -20,6 +20,13 @@ PluginSettings {
         defaultValue: false
     }
 
+    ToggleSetting {
+        settingKey: "dragReorder"
+        label: "Drag to Reorder (Niri)"
+        description: "Drag a pill onto another entry to move its window or app group to that column (Niri only)"
+        defaultValue: true
+    }
+
     StringSetting {
         settingKey: "ungroupAppIds"
         label: "Ungroup Apps"
